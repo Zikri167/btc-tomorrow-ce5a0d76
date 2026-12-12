@@ -1,56 +1,89 @@
-#!/usr/bin/env python3
-"""BTC Tomorrow one-line call entry.
-
-Writes a single English sentence to the entry output path: an exact
-Bitcoin close level for December 12, 2026 with one named catalyst and
-a firm direction. The sentence is validated before it is written.
-"""
 import os
 import re
 import sys
 
-ENTRY = (
-    "Bitcoin closes December 12, 2026 at $45,640 as GBTC's $31.3M and "
-    "FBTC's $41.2M Dec 10 outflows overwhelm IBIT's $40.8M intake."
-)
+ENTRY_TEXT = "Bitcoin December 13, 2026 closes at $45,910 under $46,409 as Dec 10 FBTC -$41.23M and GBTC -$31.34M outflows outweigh IBIT +$40.8M."
 
-FULL_DATE = "December 12, 2026"
-HEDGE_WORDS = ("might", "could", "either", "maybe", "perhaps", "possibly", "may", "if")
+HEDGING_WORDS = [
+    "might",
+    "could",
+    "may",
+    "if",
+    "either",
+    "maybe",
+    "perhaps",
+    "possibly",
+    "likely",
+    "probably",
+    "uncertain",
+    "watch",
+]
+
+REQUIRED_DATE = "December 13, 2026"
 
 
-def validate(text):
-    """Raise ValueError unless text is a valid one-line call."""
-    if not 1 <= len(text) <= 160:
-        raise ValueError("entry must be 1-160 characters")
-    if "\n" in text or "  " in text:
-        raise ValueError("entry must be a single clean line")
+def check_shape(text):
+    errors = []
+    if len(text) < 1 or len(text) > 160:
+        errors.append("length must be between 1 and 160 characters")
+    if "\n" in text or "\r" in text or "\t" in text:
+        errors.append("entry must be one line with no newline or tab characters")
+    if text != text.strip():
+        errors.append("entry must not start or end with whitespace")
+    if "  " in text:
+        errors.append("entry must not contain double spaces")
+    if not text.isascii():
+        errors.append("entry must contain ASCII characters only")
     if not text.endswith("."):
-        raise ValueError("entry must end with a period")
-    body = text[:-1]
-    # Decimal points inside figures (e.g. $31.3M) are not sentence breaks;
-    # strip them, then any remaining period means a second sentence.
-    if "." in re.sub(r"\d\.\d", "00", body):
-        raise ValueError("entry must be one sentence")
-    if FULL_DATE not in text:
-        raise ValueError("entry must name the full date")
-    if not re.search(r"\$[\d,]+", text):
-        raise ValueError("entry must carry a dollar level")
+        errors.append("entry must end with a full stop")
+    without_decimals = re.sub(r"\d\.\d", "00", text)
+    if without_decimals.count(".") != 1:
+        errors.append("entry must be exactly one sentence")
+    if "!" in text or "?" in text or ";" in text:
+        errors.append("entry must not contain extra sentence punctuation")
+    return errors
+
+
+def check_content(text):
+    errors = []
+    if REQUIRED_DATE not in text:
+        errors.append("entry must contain the full date " + REQUIRED_DATE)
+    if re.search(r"\$\d", text) is None:
+        errors.append("entry must contain a dollar level")
     lowered = text.lower()
-    for word in HEDGE_WORDS:
-        if re.search(r"\b" + word + r"\b", lowered):
-            raise ValueError("entry must not hedge: " + word)
-    return text
+    for word in HEDGING_WORDS:
+        if re.search(r"\b" + word + r"\b", lowered) is not None:
+            errors.append("hedging word is not allowed: " + word)
+    return errors
+
+
+def validate_entry(text):
+    return check_shape(text) + check_content(text)
+
+
+def write_entry(text):
+    output_dir = "/output"
+    output_path = os.path.join(output_dir, "entry.txt")
+    try:
+        os.makedirs(output_dir, exist_ok=True)
+        with open(output_path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+    except OSError:
+        output_path = os.path.join(".", "entry.txt")
+        with open(output_path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        print("primary output directory unavailable, fallback path used: " + output_path)
+    return output_path
 
 
 def main():
-    out_path = os.environ.get("ENTRY_OUTPUT_PATH", "/output/entry.txt")
-    validate(ENTRY)
-    parent = os.path.dirname(out_path)
-    if parent:
-        os.makedirs(parent, exist_ok=True)
-    with open(out_path, "w", encoding="utf-8") as fh:
-        fh.write(ENTRY)
-    print("wrote", len(ENTRY), "chars to", out_path)
+    errors = validate_entry(ENTRY_TEXT)
+    if errors:
+        sys.stderr.write("validation failed:\n" + "\n".join(errors) + "\n")
+        return 1
+    output_path = write_entry(ENTRY_TEXT)
+    print("wrote " + str(len(ENTRY_TEXT)) + " characters to " + output_path)
+    return 0
 
 
 if __name__ == "__main__":
